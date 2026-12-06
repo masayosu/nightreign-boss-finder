@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ナイトレイン 夜ボス予測</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif+JP:wght@600;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 出撃中に片手で見る、静かで速い道具
+   IDEA: 夜の雨が収束していくように、候補が中心へ縮んでいく
+   PICTURE: 右側の「2日目の夜ボス」予測バーと残り候補数そのもの
+   COLOUR/TYPE: 夜の藍・月の銀・夜の雨の青、要所に血の赤 / Noto Serif JP の見出し + Noto Sans JP
+   LAYOUT: 左に観測入力、右に予測。狭い画面では上部に予測サマリを固定 */
+:root{color-scheme:dark;--bg:#0b0d1a;--bg2:#131733;--line:#2a3060;--ink:#ece8dc;--mute:#9aa0c3;--tide:#86c8ff;--blood:#e2564a;--moon:#d9dcef}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:radial-gradient(1200px 600px at 80% -10%,#1d2450 0,transparent 60%),var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans JP",system-ui,sans-serif;overflow-x:clip;min-height:100vh}
+h1,h2,h3{font-family:"Noto Serif JP",serif;margin:0;line-height:1.1;text-wrap:balance}
+button,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--tide);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{padding:22px max(4vw,16px) 8px;display:flex;flex-wrap:wrap;gap:12px 20px;align-items:end;justify-content:space-between;max-width:1280px;margin:0 auto}
+header h1{font-size:clamp(26px,4vw,40px);font-weight:900;letter-spacing:.02em}
+header p{margin:6px 0 0;color:var(--mute);font-size:14px}
+.tools{display:flex;gap:8px;flex-wrap:wrap}
+.btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--bg2);cursor:pointer}
+.btn:hover{border-color:var(--tide)}
+.btn[aria-pressed=true]{background:var(--tide);color:#0b0d1a;border-color:var(--tide)}
+</style>
+<header>
+  <div>
+    <h1>夜ボス予測</h1>
+    <p>エルデンリング ナイトレイン｜見えたものを入れるほど、地図パターン（全320）が絞れます</p>
+  </div>
+  <div class="tools">
+    <button class="btn" id="langBtn" aria-pressed="false" type="button">英語名</button>
+    <button class="btn" id="undoBtn" type="button">1つ戻す</button>
+    <button class="btn" id="resetBtn" type="button">リセット</button>
+  </div>
+</header>
+
+<style>
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:24px;max-width:1280px;margin:0 auto;padding:8px max(4vw,16px) 48px}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
+.panel{background:color-mix(in srgb,var(--bg2) 86%,transparent);border:1px solid var(--line);border-radius:16px;padding:18px}
+.panel h2{font-size:20px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px 12px}
+.f label{display:block;font-size:13px;color:var(--mute);margin-bottom:3px}
+.f select{width:100%;min-height:44px;font-size:16px;border-radius:10px;border:1px solid var(--line);background:#0e1128;padding:0 10px}
+.f.on select{border-color:var(--tide);background:#14244a}
+.f.hint select{box-shadow:0 0 0 2px var(--blood)}
+details{border-top:1px solid var(--line);margin-top:14px;padding-top:10px}
+summary{cursor:pointer;min-height:40px;display:flex;align-items:center;gap:8px;font-weight:700}
+summary .n{font-weight:400;color:var(--mute);font-size:13px}
+details .grid{margin-top:8px}
+.note{font-size:13px;color:var(--mute);margin:10px 0 0}
+</style>
+<main>
+<section class="panel" aria-labelledby="inH">
+  <h2 id="inH">観測したもの</h2>
+  <div class="grid" id="primary"></div>
+  <div id="groups"></div>
+  <p class="note">各項目には、今の候補と矛盾しない値だけが件数つきで並びます。場所名は元データ（リムグレイブの地名基準）を訳したものです。</p>
+</section>
+
+<style>
+.res{position:sticky;top:12px;align-self:start;display:flex;flex-direction:column;gap:16px}
+@media(max-width:860px){.res{position:static}}
+.count{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.count b{font-family:"Noto Serif JP",serif;font-size:clamp(44px,7vw,64px);line-height:1;color:var(--moon)}
+.count span{color:var(--mute)}
+.ring{height:8px;border-radius:8px;background:#0e1128;overflow:hidden;margin-top:10px}
+.ring i{display:block;height:100%;background:linear-gradient(90deg,var(--tide),#c9e8ff);transition:width .35s}
+.verdict{margin-top:14px;padding:14px 16px;border-radius:12px;background:#1a1030;border:1px solid #5a2a4a}
+.verdict small{color:var(--mute);display:block;font-size:13px}
+.verdict strong{font-family:"Noto Serif JP",serif;font-size:clamp(22px,3.4vw,30px);color:#ffd6d1;line-height:1.2;display:block;margin-top:2px}
+.bars h3{font-size:16px;margin:0 0 8px;font-family:"Noto Sans JP",sans-serif}
+.bar{display:grid;grid-template-columns:minmax(0,1fr) 8.5em;gap:8px;align-items:center;margin:5px 0;font-size:14px}
+.bar .t{position:relative;padding:6px 10px;border-radius:8px;background:#0e1128;overflow:hidden}
+.bar .t i{position:absolute;inset:0 auto 0 0;background:color-mix(in srgb,var(--tide) 32%,transparent)}
+.bar.n2 .t i{background:color-mix(in srgb,var(--blood) 45%,transparent)}
+.bar.nl .t i{background:color-mix(in srgb,#b9a6ff 40%,transparent)}
+.verdict .nlv{font-size:clamp(18px,2.6vw,22px);color:#e4dcff;margin-bottom:10px}
+.bar .t span{position:relative}
+.bar em{font-style:normal;text-align:right;color:var(--mute);white-space:nowrap}
+.next button{display:flex;width:100%;justify-content:space-between;gap:10px;text-align:left;min-height:44px;margin:6px 0;padding:8px 12px;border-radius:10px;border:1px dashed var(--line);background:transparent;cursor:pointer}
+.next button:hover{border-color:var(--blood)}
+.next button em{font-style:normal;color:var(--mute);white-space:nowrap;font-size:13px}
+.cards{display:grid;gap:10px}
+.card{border:1px solid var(--line);border-radius:12px;background:#0e1128}
+.card summary{padding:10px 12px;display:block;min-height:0}
+.card .id{color:var(--tide);font-weight:700;margin-right:8px}
+.card .meta{display:block;color:var(--mute);font-size:13px;margin-top:2px}
+.card .n12{display:block;margin-top:4px}
+.card .n12 b{color:#ffd6d1}
+.card dl{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr);gap:4px 12px;margin:0;padding:4px 12px 12px;font-size:13px}
+.card dt{color:var(--mute)}
+.card dd{margin:0}
+.card h4{grid-column:1/-1;margin:10px 0 2px;font-size:13px;color:var(--tide)}
+.empty{color:var(--mute);font-size:14px}
+.en{color:var(--mute);font-size:12px;margin-left:4px}
+</style>
+<section class="res" aria-live="polite">
+  <div class="panel">
+    <div class="count"><b id="cnt">320</b><span id="cntSub">/ 320 パターン</span></div>
+    <div class="ring"><i id="ringBar" style="width:100%"></i></div>
+    <div class="verdict" id="verdict"></div>
+  </div>
+  <div class="panel bars" id="bars"></div>
+  <div class="panel next" id="next"></div>
+  <div class="panel" id="list"></div>
+</section>
+</main>
+
+<style>
+footer{max-width:1280px;margin:0 auto;padding:8px max(4vw,16px) 40px;color:var(--mute);font-size:13px}
+footer p{margin:4px 0;max-width:80ch}
+footer a{color:var(--tide)}
+</style>
+<footer>
+  <p>ネタバレ注意：2日目の夜ボスや夜の王がわかってしまいます。一緒に遊ぶ仲間が知りたいか確認してから使ってください。</p>
+  <p>地図パターンのデータは <a href="https://thefifthmatt.github.io/nightreign/">thefifthmatt さんの Nightreign Map Patterns</a> を元にしています（本編の通常出撃 320 パターン。深き夜限定・DLC のパターンは含みません）。場所名・一部の敵名の日本語は独自の訳です。</p>
+  <p>FromSoftware・バンダイナムコエンターテインメントとは関係のない非公式のファンツールです。</p>
+</footer>
+
+<script id="data" type="application/json">__DATA__</script>
+<script>
+{
+const D=JSON.parse(document.getElementById('data').textContent);
+const V=D.V, ROWS=D.rows;
+// 列: rows[i][0]=id, rows[i][k] (k=1..67) は CSV 列 k
+const COL={nl:1,se:2,sp:3,ev:4,n1:5,n2:6,ex:7,c1:8,c2:9,castle:10};
+
+const JA={
+// 夜の王
+"Gladius":"夜の獣グラディウス","Adel":"夜の爵エデレ","Gnoster":"夜の識グノスター","Maris":"深海の夜マリス","Libra":"夜の魔リブラ","Fulghor":"夜光の騎士フルゴール","Caligo":"夜の霞カリゴ","Heolstor":"夜の王ナメレス",
+// 地変
+"Default":"地変なし","Mountaintop":"山嶺","Crater":"火口","Rotted Woods":"腐れ森","Noklateo":"ノクラテオ",
+// 夜ボス
+"Gaping Dragon":"貪食ドラゴン","The Duke's Dear Freja":"公のフレイディア","Wormface":"ミミズ顔","Tibia Mariner":"ティビアの呼び舟","Smelter Demon":"溶鉄デーモン","Centipede Demon":"百足のデーモン","Demi-Human Queen and Swordmaster":"亜人の女王＆亜人の剣聖","Bell Bearing Hunter":"鈴玉狩り","Valiant Gargoyle":"英雄のガーゴイル","Ulcerated Tree Spirit":"爛れた樹霊","Grafted Monarch":"接ぎ木の君主","Royal Revenant":"王族の幽鬼","Night's Cavalry Duo":"夜の騎兵（2体）","Battlefield Commander":"戦場の宿将",
+"Tree Sentinel and Royal Cavalrymen":"ツリーガード＆騎兵","Godskin Duo":"神肌の貴種＆神肌の使徒","Draconic Tree Sentinel and Royal Cavalrymen":"竜のツリーガード＆騎兵","Crucible Knight and Golden Hippopotamus":"坩堝の騎士＆黄金カバ","Dragonkin Soldier":"ノクスの竜人兵","Morgott":"忌み鬼","Outland Commander":"僻地の宿将","Ancient Dragon":"古竜","Death Rite Bird":"死儀礼の鳥","Nameless King":"無名の王","Dancer of the Boreal Valley":"冷たい谷の踊り子","Fallingstar Beast":"降る星の成獣","Great Wyrm":"大竜",
+// イベント
+"Day 1 Night Horde":"1日目 夜の軍勢","Day 2 Night Horde":"2日目 夜の軍勢","Day 1 Morgott Invasion":"1日目 忌み鬼の襲来","Day 2 Morgott Invasion":"2日目 忌み鬼の襲来","Day 1 Maris Bubbles":"1日目 マリスの泡","Day 2 Maris Bubbles":"2日目 マリスの泡","Day 1 Gnoster Plague":"1日目 グノスターの蟲害","Day 2 Gnoster Plague":"2日目 グノスターの蟲害","Day 1 Libra Curse":"1日目 リブラの呪い","Day 2 Libra Curse":"2日目 リブラの呪い","Day 1 Meteor Strike":"1日目 流星","Day 2 Meteor Strike":"2日目 流星","Day 1 Extra Night Boss":"1日目 夜ボス追加","Day 2 Extra Night Boss":"2日目 夜ボス追加","Walking Mausoleum":"歩く霊廟","Frenzy Tower":"狂い火の塔","Difficult Sorcerer's Rise":"難しい魔術師塔",
+// 拠点種別
+"Ruins":"遺跡","Camp":"野営地","Fort":"小砦","Great Church":"大教会","Church":"教会","Sorcerer's Rise":"魔術師塔","Small Camp":"小野営地","Township":"村","Map Event":"地変エリア",
+// 敵
+"Trolls":"トロル","Crucible Knights":"坩堝の騎士","Banished Knights":"放逐騎士","Depraved Perfumer":"堕落調香師","Perfumer":"調香師","Albinauric Archers":"アルビナウリックの射手","Albinaurics":"アルビナウリック","Ancient Heroes of Zamor":"ザミェルの古英雄","Ancient Hero of Zamor":"ザミェルの古英雄","Beastmen of Farum Azula":"ファルム・アズラの獣人","Erdtree Burial Watchdogs":"黄金樹の墓守","Runebear":"ルーンベア","Sanguine Noble":"血の貴族","Guardian Golem":"ガーディアンゴーレム","Crystalians":"結晶人","Abductor Virgin":"拐かしの乙女人形","Mausoleum Knight":"霊廟の騎士","Frenzied Flame Troll":"狂い火のトロル","Redmane Knights":"赤獅子の騎士","Leonine Misbegotten":"獅子の混種","Normal":"通常","Rats":"ネズミ","Caravans":"荷車","Caravans and Nobles":"荷車と貴族","Demi-Humans":"亜人","Dogs":"犬","Dogs and Soldiers":"犬と兵士","Soldiers":"兵士","Foot Soldiers":"歩兵","Misbegotten":"混種","Rats and Demi-Humans":"ネズミと亜人","Shack":"小屋","Wandering Nobles":"さまよう貴族","Nobles and Soldiers":"貴族と兵士","Guilty":"罪人",
+"Nox Warriors":"ノクスの戦士","Bloodhound Knight":"猟犬騎士","Grave Warden Duelist":"墓守の剣闘士","Godskin Apostle":"神肌の使徒","Godskin Noble":"神肌の貴種","Crucible Knight with Sword":"坩堝の騎士（剣）","Crucible Knight with Spear":"坩堝の騎士（槍）","Grafted Scion":"接ぎ木の貴公子","Ancestor Spirit":"祖霊","Red Wolf":"赤狼","Night's Cavalry":"夜の騎兵","Golden Hippopotamus":"黄金カバ","Black Knife Assassin":"黒き刃の刺客","Black Blade Kindred":"黒き剣の眷属","Erdtree Avatar":"黄金樹の化身","Tree Sentinel":"ツリーガード","Draconic Tree Sentinel":"竜のツリーガード","Magma Wyrm":"溶岩土竜","Flying Dragon":"飛竜","Miranda Blossom":"ミランダフラワー","Demi-Human Queen":"亜人の女王","Royal Carian Knight":"カーリアの騎士",
+// 魔術師塔の仕掛け
+"Above Door":"扉の上","Fake Building":"偽の建物","Fleeing Stump":"逃げる切り株","Fog Door":"霧の扉","Imp Statue":"小鬼像","Missing Statue":"消えた像","Pool Reflection":"水面の映り込み","Unlit Candle":"消えた燭台","Windy Trees":"風に揺れる木","Withered Trees":"枯れ木","Teleporting Trees":"移動する木","Second Floor":"二階","Right of Door":"扉の右","Rear Withered Trees":"奥の枯れ木",
+// 場所
+"South Lake":"湖の南","Groveside":"林のそば","Gatefront":"関門前","Stormhill North of Gate":"ストームヒル 関門の北","Alexander Spot":"アレキサンダーの場所","Northwest Stormhill":"ストームヒル北西","Northeast Stormhill":"ストームヒル北東","South Mistwood":"霧の森 南","Waypoint Ruins":"中継地の遺跡","Minor Erdtree":"小黄金樹","West Mistwood":"霧の森 西","Northwest Mistwood":"霧の森 北西","Artist's Shack":"画家の小屋","Northeast Mistwood":"霧の森 北東","Summonwater Approach":"招き水への道","Summonwater":"招き水","Far Southwest":"南西の端","Lake":"湖","Stormhill South of Gate":"ストームヒル 関門の南","Above Stormhill Tunnel Entrance":"ストームヒル坑道入口の上","West of Warmaster's Shack":"武人の小屋の西","Southeast of Lake":"湖の南東","East of Cavalry Bridge":"騎兵の橋の東","Below Summonwater Hawk":"招き水の霊鷹の下","Third Church":"三番目の教会","Northeast of Saintsbridge":"聖人橋の北東","Northwest of Lake":"湖の北西","Murkwater Terminus":"マークウォーター終点","Stormhill":"ストームヒル","Highroad":"街道","East of Lake":"湖の東","Mistwood":"霧の森","Northeast Tunnel Entrance":"北東の坑道入口","Castle Basement":"城の地下","Castle Rooftop":"城の屋上","Far Southwest of Lake":"湖のはるか南西","North of Stormhill Tunnel Entrance":"ストームヒル坑道入口の北","North of Murkwater Terminus":"マークウォーターの北","Stormhill Spectral Hawk":"ストームヒルの霊鷹","Northwest Stormhill Cliffside":"ストームヒル北西の崖","Mistwood Spectral Hawk":"霧の森の霊鷹","North Mistwood":"霧の森 北","East of Murkwater Terminus":"マークウォーターの東","Northwest of Summonwater":"招き水の北西",
+"Northeast Corner":"北東の角","West Stormhill Graveyard":"ストームヒル西の墓地","Northwest Corner":"北西の角","Northwest Mistwood Pond":"霧の森北西の池","Southwest Corner":"南西の角","Southwest Mistwood":"霧の森 南西","Northwest Lake":"湖の北西","East of Saintsbridge":"聖人橋の東","Northeast of Lake":"湖の北東","South of Castle":"城の南","Northwest of Castle":"城の北西","Southeast Mountaintop":"山嶺 南東","North of Crater":"火口の北","Noklateo Entrance":"ノクラテオ入口","Southeast Rotted Woods":"腐れ森 南東","Northwest Rotted Woods":"腐れ森 北西","Southeast Lakeshore":"湖岸の南東","Ruins North of Castle":"城の北の遺跡",
+"Southwest":"南西","Southeast":"南東","Center West":"中央西","Center East":"中央東","Far Northwest":"北西の端","Northwest":"北西","Northeast":"北東","Far Northeast":"北東の端","West":"西","South":"南","North":"北",
+"Castle":"中央の城"
+};
+let EN=false;
+const tr=s=>{
+  if(!s) return '';
+  if(EN) return s;
+  if(JA[s]) return JA[s];
+  const i=s.indexOf(' - ');
+  if(i>0){const a=s.slice(0,i),b=s.slice(i+3);
+    return (JA[a]||a)+'・'+b.split(', ').map(x=>JA[x]||x).join('／');}
+  return s;
+};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+// フィールド定義
+const CATJA={"Major Base":"大拠点","Minor Base":"小拠点","Evergaol":"封牢","Arena Boss":"城の地下","Field Boss":"フィールドボス","Rotted Woods":"腐れ森の強敵"};
+const F=[
+ {k:COL.nl,lab:'夜の王（標的）'},{k:COL.se,lab:'地変'},{k:COL.sp,lab:'出撃地点'},
+ {k:COL.n1,lab:'1日目の夜ボス'},{k:COL.c1,lab:'1日目の雨の収束地点'},{k:COL.castle,lab:'中央の城の敵'},
+ {k:COL.ev,lab:'特殊イベント',emptyLab:'なし'},{k:COL.n2,lab:'2日目の夜ボス'},{k:COL.c2,lab:'2日目の雨の収束地点'}
+].map(f=>({...f,grp:'primary'}));
+const GROUPS=[];
+for(const c of D.cols){
+  if(c.c<=10) continue;
+  let g=CATJA[c.cat]||c.cat, lab;
+  if(c.cat==='Rot Blessing'){g='腐れ森の強敵';lab='腐れ森の祝福';}
+  else if(c.cat==='Frenzy Tower'){g='その他';lab='狂い火の塔';}
+  else if(c.cat==='Scale-Bearing Merchant'){g='その他';lab='鱗の商人';}
+  if(c.cat==='Arena Boss') g='フィールドボス';
+  if(!GROUPS.includes(g)) GROUPS.push(g);
+  F.push({k:c.c,loc:c.loc,lab,grp:g,emptyLab:['Rotted Woods','Rot Blessing','Frenzy Tower','Scale-Bearing Merchant'].includes(c.cat)?'なし':null});
+}
+const fieldLabel=f=>f.lab||tr(f.loc);
+
+// 状態
+let sel={}; const hist=[];
+try{sel=JSON.parse(localStorage.getItem('nr-sel')||'{}')}catch(e){}
+try{EN=localStorage.getItem('nr-en')==='1'}catch(e){}
+
+const cand=(skip)=>ROWS.filter(r=>{for(const k in sel){if(+k===skip) continue; if(r[k]!==sel[k]) return false;}return true;});
+const tally=(rows,k)=>{const m=new Map();for(const r of rows) m.set(r[k],(m.get(r[k])||0)+1);return [...m].sort((a,b)=>b[1]-a[1]);};
+const vlab=(f,vi)=>vi===0?(f.emptyLab||'—'):tr(V[vi]);
+
+// 入力欄
+const primaryEl=document.getElementById('primary'), groupsEl=document.getElementById('groups');
+groupsEl.innerHTML=GROUPS.map((g,i)=>`<details data-g="${i}"><summary>${esc(g)} <span class="n" id="gn${i}"></span></summary><div class="grid" id="g${i}"></div></details>`).join('');
+const ctr=f=>f.grp==='primary'?primaryEl:document.getElementById('g'+GROUPS.indexOf(f.grp));
+for(const f of F){
+  const d=document.createElement('div');d.className='f';d.id='f'+f.k;
+  d.innerHTML=`<label for="s${f.k}"></label><select id="s${f.k}" data-k="${f.k}"></select>`;
+  ctr(f).appendChild(d); f.el=d;
+}
+document.addEventListener('change',e=>{
+  const k=e.target.dataset&&e.target.dataset.k; if(!k) return;
+  hist.push(JSON.stringify(sel));
+  if(e.target.value==='') delete sel[k]; else sel[k]=+e.target.value;
+  render();
+});
+
+function render(){
+  try{localStorage.setItem('nr-sel',JSON.stringify(sel));localStorage.setItem('nr-en',EN?'1':'0')}catch(e){}
+  document.getElementById('langBtn').setAttribute('aria-pressed',EN);
+  const C=cand(null), N=C.length;
+  // 選択肢を更新
+  const gcount={};
+  for(const f of F){
+    const rows=cand(f.k), t=tally(rows,f.k), s=f.el.querySelector('select');
+    const allEmpty=t.length===1&&t[0][0]===0&&!f.emptyLab;
+    f.el.querySelector('label').textContent=fieldLabel(f)+(EN&&f.loc&&!f.lab?'':'');
+    s.innerHTML=`<option value="">未確認</option>`+t.filter(([v])=>v!==0||f.emptyLab).map(([v,c])=>`<option value="${v}">${esc(vlab(f,v))}（${c}）</option>`).join('');
+    s.value=sel[f.k]!==undefined?String(sel[f.k]):'';
+    if(sel[f.k]!==undefined&&s.value==='') {s.insertAdjacentHTML('beforeend',`<option value="${sel[f.k]}">${esc(vlab(f,sel[f.k]))}（0）</option>`);s.value=String(sel[f.k]);}
+    f.el.classList.toggle('on',sel[f.k]!==undefined);
+    f.el.style.display=(allEmpty&&sel[f.k]===undefined)?'none':'';
+    f.el.classList.remove('hint');
+    if(f.grp!=='primary'&&sel[f.k]!==undefined) gcount[f.grp]=(gcount[f.grp]||0)+1;
+  }
+  GROUPS.forEach((g,i)=>{document.getElementById('gn'+i).textContent=gcount[g]?`${gcount[g]}件入力済み`:'';});
+
+  document.getElementById('cnt').textContent=N;
+  document.getElementById('cntSub').textContent=`/ 320 パターン`+(N===1?'（特定）':'');
+  document.getElementById('ringBar').style.width=(N/320*100)+'%';
+
+  // 結論
+  const vEl=document.getElementById('verdict');
+  if(N===0){vEl.innerHTML=`<small>該当なし</small><strong>入力のどこかが食い違っています</strong><small>「1つ戻す」で直前の入力を取り消せます。深き夜限定やDLCのパターンはこのデータに含まれていません。</small>`;}
+  else{
+    const t2=tally(C,COL.n2);
+    if(t2.length===1) vEl.innerHTML=`<small>2日目の夜ボス：確定</small><strong>${esc(tr(V[t2[0][0]]))}</strong>`+exLine(C);
+    else vEl.innerHTML=`<small>2日目の夜ボス：最有力（${t2.length}候補）</small><strong>${esc(tr(V[t2[0][0]]))}　${Math.round(t2[0][1]/N*100)}%</strong>`;
+    if(sel[COL.nl]===undefined){
+      const tl=tally(C,COL.nl);
+      vEl.insertAdjacentHTML('afterbegin',tl.length===1
+        ?`<small>夜の王：確定</small><strong class="nlv">${esc(tr(V[tl[0][0]]))}</strong>`
+        :`<small>夜の王：最有力（${tl.length}候補）</small><strong class="nlv">${esc(tr(V[tl[0][0]]))}　${Math.round(tl[0][1]/N*100)}%</strong>`);
+    }
+  }
+
+  // 分布
+  const blocks=[];
+  const barBlock=(title,k,cls,max=8)=>{
+    if(sel[k]!==undefined||!N) return '';
+    const f=F.find(x=>x.k===k), t=tally(C,k);
+    if(t.length<=1&&k!==COL.n2) return '';
+    return `<div><h3>${esc(title)}</h3>`+t.slice(0,max).map(([v,c])=>`<div class="bar ${cls}"><div class="t"><i style="width:${c/N*100}%"></i><span>${esc(vlab(f,v))}</span></div><em>${c}パターン（${Math.round(c/N*100)}%）</em></div>`).join('')+(t.length>max?`<p class="note">ほか${t.length-max}種類</p>`:'')+`</div>`;
+  };
+  blocks.push(barBlock('夜の王',COL.nl,'nl'));
+  blocks.push(barBlock('2日目の夜ボス',COL.n2,'n2'));
+  blocks.push(barBlock('1日目の夜ボス',COL.n1,''));
+  blocks.push(barBlock('2日目の雨の収束地点',COL.c2,'',5));
+  blocks.push(barBlock('特殊イベント',COL.ev,'',5));
+  const bh=blocks.filter(Boolean).join('<div style="height:12px"></div>');
+  document.getElementById('bars').innerHTML=bh||`<p class="empty">予測に必要な項目はすべて決まっています。</p>`;
+  document.getElementById('bars').style.display=N?'':'none';
+
+  // 次に確認すべき場所（期待残り件数が最小の項目）
+  const nx=document.getElementById('next');
+  if(N>1){
+    const sc=[];
+    for(const f of F){
+      if(sel[f.k]!==undefined||f.k===COL.n2||f.k===COL.c2||f.k===COL.nl) continue;
+      const t=tally(C,f.k); if(t.length<2) continue;
+      const exp=t.reduce((a,[,c])=>a+c*c,0)/N;
+      sc.push([exp,f]);
+    }
+    sc.sort((a,b)=>a[0]-b[0]);
+    nx.style.display=sc.length?'':'none';
+    nx.innerHTML=`<h2>次に見ると絞れる場所</h2>`+sc.slice(0,4).map(([e,f])=>`<button type="button" data-go="${f.k}"><span>${esc(f.grp==='primary'?fieldLabel(f):f.grp+'：'+fieldLabel(f))}</span><em>平均 ${e<10?e.toFixed(1):Math.round(e)} パターンまで</em></button>`).join('');
+  } else nx.style.display='none';
+
+  // 候補一覧
+  const L=document.getElementById('list');
+  if(N===0){L.style.display='none';return;}
+  L.style.display='';
+  if(N>24){L.innerHTML=`<h2>候補パターン</h2><p class="empty">あと少し絞ると一覧を表示します（24パターン以下）。</p>`;return;}
+  L.innerHTML=`<h2>候補パターン</h2><div class="cards">`+C.map((r,i)=>card(r,N===1||(N<=3&&i===0))).join('')+`</div>`;
+}
+function exLine(C){
+  const t=tally(C,COL.ex).filter(([v])=>v);
+  return t.length?`<small style="margin-top:6px">夜ボス追加の可能性：${t.map(([v])=>esc(tr(V[v]))).join('、')}</small>`:'';
+}
+function card(r,open){
+  const g=k=>r[k]?tr(V[r[k]]):'—';
+  let dl='';
+  const rowsByGrp={};
+  for(const f of F){ if(f.grp==='primary') continue; if(!r[f.k]) continue; (rowsByGrp[f.grp]=rowsByGrp[f.grp]||[]).push(`<dt>${esc(fieldLabel(f))}</dt><dd>${esc(tr(V[r[f.k]]))}</dd>`);}
+  for(const g2 of GROUPS) if(rowsByGrp[g2]) dl+=`<h4>${esc(g2)}</h4>`+rowsByGrp[g2].join('');
+  return `<details class="card"${open?' open':''}><summary><span class="id">#${String(r[0]).padStart(3,'0')}</span>${esc(g(COL.nl))}・${esc(g(COL.se))}
+  <span class="meta">出撃：${esc(g(COL.sp))}　イベント：${esc(r[COL.ev]?g(COL.ev):'なし')}</span>
+  <span class="n12">1日目 ${esc(g(COL.n1))} → 2日目 <b>${esc(g(COL.n2))}</b>${r[COL.ex]?`（追加：${esc(g(COL.ex))}）`:''}</span></summary>
+  <dl><h4>夜</h4><dt>1日目の収束地点</dt><dd>${esc(g(COL.c1))}</dd><dt>2日目の収束地点</dt><dd>${esc(g(COL.c2))}</dd><dt>中央の城</dt><dd>${esc(g(COL.castle))}</dd>${dl}</dl></details>`;
+}
+document.getElementById('next').addEventListener('click',e=>{
+  const b=e.target.closest('button[data-go]'); if(!b) return;
+  const f=F.find(x=>x.k===+b.dataset.go);
+  const det=f.el.closest('details'); if(det) det.open=true;
+  f.el.classList.add('hint'); f.el.scrollIntoView({block:'center',behavior:'smooth'});
+  f.el.querySelector('select').focus({preventScroll:true});
+});
+document.getElementById('resetBtn').addEventListener('click',()=>{hist.push(JSON.stringify(sel));sel={};render();});
+document.getElementById('undoBtn').addEventListener('click',()=>{if(hist.length){sel=JSON.parse(hist.pop());render();}});
+document.getElementById('langBtn').addEventListener('click',()=>{EN=!EN;render();});
+render();
+}
+</script>
+</body>
+</html>
