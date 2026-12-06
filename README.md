@@ -12,15 +12,22 @@ src/template.html   画面とロジック（__DATA__ にパターンデータが
 data/patterns.csv   元データ（リポジトリには含めない）
 build.py            CSV → JSON → dist/index.html
 dist/index.html     公開するファイル
-deploy.sh           S3 + CloudFront (OAC) へのデプロイ
+terraform/          配信インフラ（S3 + CloudFront (OAC)）の定義
+deploy.sh           index.html のアップロードとキャッシュ無効化
 ```
 
 ## ビルドとデプロイ
 
 ```bash
 python3 build.py
-AWS_PROFILE=masayosu BUCKET=nightreign-boss-finder-xxxx ./deploy.sh              # 初回
-AWS_PROFILE=masayosu BUCKET=nightreign-boss-finder-xxxx DIST_ID=E... ./deploy.sh # 更新
+AWS_PROFILE=masayosu ./deploy.sh
+```
+
+バケットや CloudFront を変えるときは `terraform/` を編集して、次のコマンドを実行します。state は S3（`msys.terraform-state-prod`）にあります。
+
+```bash
+AWS_PROFILE=masayosu terraform -chdir=terraform init   # 初回だけ
+AWS_PROFILE=masayosu terraform -chdir=terraform apply
 ```
 
 ## データ
